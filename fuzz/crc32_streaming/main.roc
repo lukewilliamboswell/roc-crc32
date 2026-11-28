@@ -105,17 +105,27 @@ machine = {
 		Model.sometimes_step("seven-byte chunk", |{ action, .. }| has_size(action, 7)),
 		Model.sometimes_step("eight-byte chunk", |{ action, .. }| has_size(action, 8)),
 		Model.sometimes_step("nine-byte chunk", |{ action, .. }| has_size(action, 9)),
+		Model.sometimes_step("fifteen-byte chunk", |{ action, .. }| has_size(action, 15)),
+		Model.sometimes_step("sixteen-byte chunk", |{ action, .. }| has_size(action, 16)),
+		Model.sometimes_step("seventeen-byte chunk", |{ action, .. }| has_size(action, 17)),
 		Model.sometimes_step(
 			"multiple blocks in one write",
 			|{ action, .. }| match action {
-				Write(chunk) => chunk.bytes.len() >= 16
+				Write(chunk) => chunk.bytes.len() >= 32
 				Finish => Bool.False
 			},
 		),
 		Model.sometimes_step(
 			"block from an unaligned byte slice",
 			|{ action, .. }| match action {
-				Write(chunk) => chunk.offset % 8 != 0 and chunk.bytes.len() >= 8
+				Write(chunk) => chunk.offset % 16 != 0 and chunk.bytes.len() >= 16
+				Finish => Bool.False
+			},
+		),
+		Model.sometimes_step(
+			"block from an aligned byte slice",
+			|{ action, .. }| match action {
+				Write(chunk) => chunk.offset % 16 == 0 and chunk.bytes.len() >= 16
 				Finish => Bool.False
 			},
 		),
@@ -131,13 +141,24 @@ paths = [
 	{ name: "no writes", bytes: [] },
 	{ name: "IEEE check value in uneven chunks", bytes: encode(["1234".to_utf8(), [], "56789".to_utf8()]) },
 	{
-		name: "short, exact, and multi-block writes",
+		name: "writes around the eight-byte boundary",
 		bytes: encode([
 			[0x20, 0xFF, 1, 0x82, 8, 3, 4],
 			[],
 			[0xAA, 0x7F, 0xEE, 0xE1, 0x80, 0xBB, 0xCC, 0xDD],
 			"123456789".to_utf8(),
 			"uneven blocks of bytes".to_utf8(),
+		]),
+	},
+	{
+		name: "wide writes at aligned and unaligned offsets",
+		bytes: encode([
+			# This payload and the two length bytes put the 16-byte chunk at offset 16.
+			List.from_iter((0..=13).iter()),
+			List.from_iter((16..=31).iter()),
+			List.from_iter((32..=46).iter()),
+			List.from_iter((64..=80).iter()),
+			List.from_iter((128..=163).iter()),
 		]),
 	},
 ]

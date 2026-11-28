@@ -32,6 +32,29 @@ Crc32 :: U32.{
 	write = |Crc32.(state), bytes| {
 		var $crc = state
 		var $offset = 0
+		wide_end = bytes.len().bitwise_and(0xFFFFFFFFFFFFFFF0)
+		while $offset < wide_end {
+			word = U128.from_le_bytes(bytes, $offset) ?? crash "CRC32 wide block is out of bounds"
+			low = word.to_u64_wrap().bitwise_xor($crc.to_u64())
+			high = word.shr_wrap(64).to_u64_wrap()
+			$crc = table_value(15, low)
+				.bitwise_xor(table_value(14, low.shr_wrap(8)))
+				.bitwise_xor(table_value(13, low.shr_wrap(16)))
+				.bitwise_xor(table_value(12, low.shr_wrap(24)))
+				.bitwise_xor(table_value(11, low.shr_wrap(32)))
+				.bitwise_xor(table_value(10, low.shr_wrap(40)))
+				.bitwise_xor(table_value(9, low.shr_wrap(48)))
+				.bitwise_xor(table_value(8, low.shr_wrap(56)))
+				.bitwise_xor(table_value(7, high))
+				.bitwise_xor(table_value(6, high.shr_wrap(8)))
+				.bitwise_xor(table_value(5, high.shr_wrap(16)))
+				.bitwise_xor(table_value(4, high.shr_wrap(24)))
+				.bitwise_xor(table_value(3, high.shr_wrap(32)))
+				.bitwise_xor(table_value(2, high.shr_wrap(40)))
+				.bitwise_xor(table_value(1, high.shr_wrap(48)))
+				.bitwise_xor(table_value(0, high.shr_wrap(56)))
+			$offset = $offset + 16
+		}
 		end = bytes.len().bitwise_and(0xFFFFFFFFFFFFFFF8)
 		while $offset < end {
 			word = U64.from_le_bytes(bytes, $offset) ?? crash "CRC32 block is out of bounds"
@@ -68,7 +91,7 @@ crc32_table : List(U32)
 crc32_table = {
 	# Table zero advances the input byte by eight bits. Each later table
 	# advances the preceding table's corresponding value by one zero byte.
-	var $table = List.with_capacity(2048)
+	var $table = List.with_capacity(4096)
 	var $byte = 0.U32
 	while $byte < 256 {
 		var $crc = $byte
@@ -86,7 +109,7 @@ crc32_table = {
 		$byte = $byte + 1
 	}
 	var $index = 256.U64
-	while $index < 2048 {
+	while $index < 4096 {
 		previous = $table.get($index - 256) ?? crash "CRC32 previous table entry is out of bounds"
 		low_byte = previous.bitwise_and(255).to_u64()
 		zero_step = $table.get(low_byte) ?? crash "CRC32 base table entry is out of bounds"
@@ -159,7 +182,7 @@ expect {
 	entry == 0x77073096
 }
 
-# Compare the slicing-by-eight and byte paths against the independent known checksum
+# Compare the slicing-by-sixteen, slicing-by-eight and byte paths against the independent known checksum
 # under every split within multiple blocks. Dropping bytes also exercises an input
 # whose underlying list storage may be unaligned.
 expect {
@@ -181,7 +204,7 @@ expect {
 	entries : List(U64)
 	entries = List.from_iter((0..=255).iter())
 	tables : List(U64)
-	tables = List.from_iter((1..=7).iter())
+	tables = List.from_iter((1..=15).iter())
 	tables.all(
 		|table| entries.all(
 			|index| {
